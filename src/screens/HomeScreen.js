@@ -6,12 +6,20 @@ import {
   TouchableOpacity,
   RefreshControl,
   StyleSheet,
+  ScrollView,
+  Linking,
+  useWindowDimensions,
 } from 'react-native';
+import { useIsFocused } from '@react-navigation/native';
+import Ionicons from '@expo/vector-icons/Ionicons';
 import { useTranslation } from 'react-i18next';
 import { Colors, Spacing, Radius, Shadows } from '../core/theme';
 import { useMenuStore } from '../store/menuStore';
 import { useCartStore, selectTotalItems } from '../store/cartStore';
 import { usePromotionStore } from '../store/promotionStore';
+import { useHomeBannerStore } from '../store/homeBannerStore';
+import HomeBannerGrid from '../components/HomeBannerGrid';
+import RestaurantMapCard from '../components/RestaurantMapCard';
 import { ErrorState, SkeletonMenuList } from '../components/SharedWidgets';
 import SushiCard, { LIST_ROW_HEIGHT } from '../components/SushiCard';
 import StickyCartButton from '../components/StickyCartButton';
@@ -32,7 +40,9 @@ const SECTION_H = 52;
 // полоса «доставка/время/рейтинг» + поиск + рейл категорий.
 const HEADER_H_GUESS = 520;
 
-export default function HomeScreen({ navigation }) {
+// Главная, какой она была до баннеров: всё меню. Остаётся, пока в админке
+// не включён ни один баннер.
+function MenuHome({ navigation }) {
   const { t, i18n } = useTranslation();
   const { items, loading, error, loadMenu, hydrate, categoryOrder, categoryImages, categoryNames } =
     useMenuStore();
@@ -314,6 +324,159 @@ export default function HomeScreen({ navigation }) {
     </View>
   );
 }
+
+// Главная с баннерами: плашка минимального заказа, акции, баннеры из админки,
+// большая кнопка в меню и «Мы на карте». Само меню — на вкладке «Меню».
+function BannerHome({ navigation }) {
+  const { t } = useTranslation();
+  const banners = useHomeBannerStore((s) => s.banners);
+  const grid = useHomeBannerStore((s) => s.grid);
+  const loadBanners = useHomeBannerStore((s) => s.load);
+  const loadPromotions = usePromotionStore((s) => s.loadPromotions);
+  const { items, hydrate, loadMenu } = useMenuStore();
+  const totalItems = useCartStore(selectTotalItems);
+  const focused = useIsFocused();
+  const { width: screenW } = useWindowDimensions();
+  const [refreshing, setRefreshing] = useState(false);
+  const [viewportH, setViewportH] = useState(0);
+  const [gridY, setGridY] = useState(0);
+  const [scrollY, setScrollY] = useState(0);
+
+  // Меню нужно и здесь: на категорию и блюдо ведут баннеры.
+  useEffect(() => {
+    hydrate().finally(() => loadMenu());
+  }, []);
+
+  const onRefresh = useCallback(async () => {
+    setRefreshing(true);
+    await Promise.all([loadBanners(), loadPromotions(), loadMenu()]);
+    setRefreshing(false);
+  }, [loadBanners, loadPromotions, loadMenu]);
+
+  const onBanner = useCallback(
+    (banner) => {
+      const { kind, value } = banner.link || {};
+      if (kind === 'menu') navigation.navigate('Menu');
+      else if (kind === 'category') navigation.navigate('Menu', { category: value, at: Date.now() });
+      else if (kind === 'item') {
+        const item = items.find((i) => i._id === value);
+        // Блюдо сняли с меню — тогда просто в меню, а не «Item not found».
+        if (item) navigation.navigate('ItemDetail', { itemId: item._id, item });
+        else navigation.navigate('Menu');
+      } else if (kind === 'url' && /^https?:\/\//i.test(value || '')) {
+        Linking.openURL(value).catch(() => {});
+      }
+    },
+    [navigation, items]
+  );
+
+  const gridWidth = Math.min(screenW - Spacing.md * 2, 1280);
+  const visibleTop = scrollY - gridY;
+
+  return (
+    <View style={styles.container}>
+      <AppHeader />
+      <DeliveryMinBanner />
+      <ScrollView
+        style={bannerStyles.scroll}
+        contentContainerStyle={{ paddingBottom: totalItems > 0 ? 96 : Spacing.xl }}
+        showsVerticalScrollIndicator={false}
+        onLayout={(e) => setViewportH(e.nativeEvent.layout.height)}
+        // Шагом в 40 pt: экран перерисовывается, только когда это может
+        // включить или остановить чьё-то видео, а не на каждый кадр прокрутки.
+        onScroll={(e) => setScrollY(Math.round(e.nativeEvent.contentOffset.y / 40) * 40)}
+        scrollEventThrottle={64}
+        refreshControl={
+          <RefreshControl refreshing={refreshing} onRefresh={onRefresh} tintColor={Colors.primary} />
+        }
+      >
+        <BannerCarousel />
+        <View style={bannerStyles.gridWrap} onLayout={(e) => setGridY(e.nativeEvent.layout.y)}>
+          <HomeBannerGrid
+            banners={banners}
+            grid={grid}
+            width={gridWidth}
+            visibleTop={visibleTop}
+            visibleBottom={visibleTop + viewportH}
+            active={focused}
+            onPress={onBanner}
+          />
+        </View>
+        <TouchableOpacity
+          style={[bannerStyles.menuCta, { width: gridWidth }]}
+          activeOpacity={0.85}
+          onPress={() => navigation.navigate('Menu')}
+          accessibilityRole="button"
+        >
+          <Text style={bannerStyles.menuCtaText}>{t('browse_menu')}</Text>
+          <Ionicons name="arrow-forward" size={20} color="#fff" />
+        </TouchableOpacity>
+        <RestaurantMapCard style={[bannerStyles.mapCard, { width: gridWidth }]} />
+      </ScrollView>
+      <StickyCartButton onPress={() => navigation.navigate('Cart')} />
+    </View>
+  );
+}
+
+// Сколько ждать первого ответа о баннерах, прежде чем показать меню.
+const FIRST_WAIT_MS = 3000;
+// Возврат на вкладку спрашивает сервер снова (баннер могли включить), но не
+// чаще раза в минуту.
+const REFRESH_ON_FOCUS_MS = 60 * 1000;
+
+// Главная: с баннерами — новая, без них — меню, как раньше. Снимок с прошлого
+// запуска сразу даёт нужный вид; в первый раз ждём ответ не дольше 3 секунд.
+export default function HomeScreen(props) {
+  const banners = useHomeBannerStore((s) => s.banners);
+  const known = useHomeBannerStore((s) => s.known);
+  const loaded = useHomeBannerStore((s) => s.loaded);
+  const loadedAt = useHomeBannerStore((s) => s.loadedAt);
+  const hydrateBanners = useHomeBannerStore((s) => s.hydrate);
+  const loadBanners = useHomeBannerStore((s) => s.load);
+  const focused = useIsFocused();
+  const [waited, setWaited] = useState(false);
+
+  useEffect(() => {
+    hydrateBanners().finally(() => loadBanners());
+    const id = setTimeout(() => setWaited(true), FIRST_WAIT_MS);
+    return () => clearTimeout(id);
+  }, []);
+
+  useEffect(() => {
+    if (focused && loadedAt && Date.now() - loadedAt > REFRESH_ON_FOCUS_MS) loadBanners();
+  }, [focused]);
+
+  if (banners.length) return <BannerHome {...props} />;
+  if (!loaded && !known && !waited) {
+    return (
+      <View style={styles.container}>
+        <AppHeader />
+        <SkeletonMenuList count={4} />
+      </View>
+    );
+  }
+  return <MenuHome {...props} />;
+}
+
+const bannerStyles = StyleSheet.create({
+  scroll: { flex: 1 },
+  gridWrap: { alignItems: 'center', marginTop: Spacing.md },
+  menuCta: {
+    alignSelf: 'center',
+    flexDirection: 'row',
+    alignItems: 'center',
+    justifyContent: 'center',
+    gap: Spacing.sm,
+    minHeight: 56,
+    marginTop: Spacing.lg,
+    paddingHorizontal: Spacing.lg,
+    borderRadius: Radius.full,
+    backgroundColor: Colors.primary,
+    ...Shadows.md,
+  },
+  menuCtaText: { color: '#fff', fontSize: 17, fontWeight: '800', letterSpacing: 0.2 },
+  mapCard: { alignSelf: 'center', marginTop: Spacing.md },
+});
 
 const styles = StyleSheet.create({
   container: {

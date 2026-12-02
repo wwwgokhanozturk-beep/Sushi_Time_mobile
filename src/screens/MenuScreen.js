@@ -161,6 +161,27 @@ export default function MenuScreen({ navigation, route }) {
     [sections]
   );
 
+  // С баннера главной — сразу к его категории. `at` меняется на каждое
+  // нажатие, так что тот же баннер прокручивает снова; поиск сбрасываем,
+  // иначе он мог спрятать нужную категорию.
+  const jumpCat = route?.params?.category;
+  const jumpAt = route?.params?.at;
+  const pendingJumpRef = useRef(null);
+  useEffect(() => {
+    if (!jumpCat) return;
+    pendingJumpRef.current = jumpCat;
+    setQuery('');
+  }, [jumpCat, jumpAt]);
+  useEffect(() => {
+    const cat = pendingJumpRef.current;
+    if (!cat || !sections.some((s) => s.title === cat)) return undefined;
+    const id = setTimeout(() => {
+      pendingJumpRef.current = null;
+      scrollToCategory(cat);
+    }, 300);
+    return () => clearTimeout(id);
+  }, [sections, scrollToCategory, jumpAt]);
+
   const openItem = useCallback(
     (item) => navigation.navigate('ItemDetail', { itemId: item._id, item }),
     [navigation]

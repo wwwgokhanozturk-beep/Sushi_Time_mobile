@@ -57,6 +57,8 @@ export const ApiConstants = {
   orderById: (id) => `/orders/${id}`,
   orderStatus: (id) => `/orders/${id}/status`,
   promotions: '/promotions',
+  // Сетка баннеров главной (админка: «Ana Sayfa Bannerları»).
+  homeBanners: '/home-banners',
   settings: '/settings/contact',
   categoryOrder: '/settings/category-order',
   // Обложка и подпись каждой категории, заданные админом. Эти же два

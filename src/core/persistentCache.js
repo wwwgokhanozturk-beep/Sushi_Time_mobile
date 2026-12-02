@@ -35,4 +35,5 @@ export async function clearCache(key) {
 export const CacheKeys = {
   menu: 'menu_v1',
   promotions: 'promotions_v1',
+  homeBanners: 'home_banners_v1',
 };

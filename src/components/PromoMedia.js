@@ -113,7 +113,9 @@ function useMoovFirst(uri) {
 
 // Plays a promo video. `muted` story = full sound; bubble/banner preview = silent loop.
 // `poster` — первый кадр ролика от сервера: виден, пока плеер набирает данные.
-function PromoVideo({ uri, style, muted = false, contentFit = 'cover', paused = false, useCaching = true, poster }) {
+function PromoVideo({
+  uri, style, muted = false, contentFit = 'cover', paused = false, useCaching = true, poster, clipped = false,
+}) {
   // `useCaching` кладёт файл в кеш expo-video: первый показ грузится из сети,
   // все следующие — с диска, поэтому белого экрана при повторе больше нет.
   //
@@ -180,7 +182,9 @@ function PromoVideo({ uri, style, muted = false, contentFit = 'cover', paused = 
   // следующий экран с кадрированием не наступил на то же самое.
   // Менять тип поверхности на живом плеере нельзя, отсюда key: если
   // кадрирование вдруг появится или пропадёт, VideoView пересоздастся.
-  const surfaceType = StyleSheet.flatten(style)?.transform ? 'textureView' : 'surfaceView';
+  // `clipped` — то же без трансформации: ролик больше своей рамки и сдвинут
+  // в ней (баннеры главной), обрезать его должен родитель.
+  const surfaceType = clipped || StyleSheet.flatten(style)?.transform ? 'textureView' : 'surfaceView';
 
   return (
     // Обёртка нужна, чтобы поверх видео лечь скелету; overflow скругляет
@@ -211,7 +215,7 @@ const styles = StyleSheet.create({
 
 // Picks a video player or an <Image> based on the media's real type.
 export function PromoMedia({
-  uri, style, muted, contentFit = 'cover', mediaType, paused = false, posterUrl,
+  uri, style, muted, contentFit = 'cover', mediaType, paused = false, posterUrl, clipped = false,
 }) {
   const kind = useMediaKind(uri, mediaType);
   // Для видео заранее решаем, можно ли его кешировать (см. isMoovFirst):
@@ -240,6 +244,7 @@ export function PromoMedia({
         contentFit={contentFit}
         paused={paused}
         poster={posterUrl}
+        clipped={clipped}
       />
     );
   }
