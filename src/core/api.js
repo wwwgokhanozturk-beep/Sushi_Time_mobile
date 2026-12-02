@@ -5,7 +5,7 @@ import Constants from 'expo-constants';
 // PRODUCTION URL: замените на реальный адрес вашего сервера перед сборкой!
 // Пример: 'https://api.sushitime.com/api'
 // ─────────────────────────────────────────────────────────────────────────────
-const PRODUCTION_API_URL = 'https://sushitime-backend-production.up.railway.app/api';
+const PRODUCTION_API_URL = 'https://api.sushitimetr.com/api';
 
 const getHostIp = () => {
   const hostUri =
@@ -29,13 +29,13 @@ const getBaseUrl = () => {
   const ip = getHostIp();
 
   // Физическое устройство через Expo Go — IP девсервера
-  if (ip) return `https://sushitime-backend-production.up.railway.app/api`;
+  if (ip) return `https://api.sushitimetr.com/api`;
 
   // Android Emulator
-  if (Platform.OS === 'android') return 'https://sushitime-backend-production.up.railway.app/api';
+  if (Platform.OS === 'android') return 'https://api.sushitimetr.com/api';
 
   // iOS Simulator
-  return 'https://sushitime-backend-production.up.railway.app/api';
+  return 'https://api.sushitimetr.com/api';
 };
 
 const BASE_URL = getBaseUrl();
